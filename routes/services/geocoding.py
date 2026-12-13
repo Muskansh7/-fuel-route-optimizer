@@ -3,6 +3,7 @@ Geocoding service using Nominatim (OpenStreetMap).
 
 Free, no API key required. Rate limited to 1 request/second.
 Caches results in database to avoid repeated lookups.
+Includes fallback coordinates for major US cities when Nominatim is blocked.
 """
 import time
 import logging
@@ -17,6 +18,100 @@ from routes.models import FuelStation
 
 logger = logging.getLogger(__name__)
 
+
+# Fallback coordinates for major US cities (lat, lon)
+# Used when Nominatim is unavailable (e.g., blocked on cloud providers)
+FALLBACK_CITY_COORDS = {
+    # Format: "city, state": (lat, lon)
+    "chicago, il": (41.8781, -87.6298),
+    "denver, co": (39.7392, -104.9903),
+    "new york, ny": (40.7128, -74.0060),
+    "los angeles, ca": (34.0522, -118.2437),
+    "houston, tx": (29.7604, -95.3698),
+    "phoenix, az": (33.4484, -112.0740),
+    "philadelphia, pa": (39.9526, -75.1652),
+    "san antonio, tx": (29.4241, -98.4936),
+    "san diego, ca": (32.7157, -117.1611),
+    "dallas, tx": (32.7767, -96.7970),
+    "san jose, ca": (37.3382, -121.8863),
+    "austin, tx": (30.2672, -97.7431),
+    "jacksonville, fl": (30.3322, -81.6557),
+    "fort worth, tx": (32.7555, -97.3308),
+    "columbus, oh": (39.9612, -82.9988),
+    "charlotte, nc": (35.2271, -80.8431),
+    "san francisco, ca": (37.7749, -122.4194),
+    "indianapolis, in": (39.7684, -86.1581),
+    "seattle, wa": (47.6062, -122.3321),
+    "washington, dc": (38.9072, -77.0369),
+    "boston, ma": (42.3601, -71.0589),
+    "nashville, tn": (36.1627, -86.7816),
+    "baltimore, md": (39.2904, -76.6122),
+    "oklahoma city, ok": (35.4676, -97.5164),
+    "portland, or": (45.5152, -122.6784),
+    "las vegas, nv": (36.1699, -115.1398),
+    "detroit, mi": (42.3314, -83.0458),
+    "memphis, tn": (35.1495, -90.0490),
+    "louisville, ky": (38.2527, -85.7585),
+    "milwaukee, wi": (43.0389, -87.9065),
+    "albuquerque, nm": (35.0844, -106.6504),
+    "tucson, az": (32.2226, -110.9747),
+    "fresno, ca": (36.7378, -119.7871),
+    "sacramento, ca": (38.5816, -121.4944),
+    "kansas city, mo": (39.0997, -94.5786),
+    "long beach, ca": (33.7701, -118.1937),
+    "mesa, az": (33.4152, -111.8315),
+    "atlanta, ga": (33.7490, -84.3880),
+    "colorado springs, co": (38.8339, -104.8214),
+    "raleigh, nc": (35.7796, -78.6382),
+    "omaha, ne": (41.2565, -95.9345),
+    "miami, fl": (25.7617, -80.1918),
+    "oakland, ca": (37.8044, -122.2712),
+    "minneapolis, mn": (44.9778, -93.2650),
+    "tulsa, ok": (36.1540, -95.9928),
+    "cleveland, oh": (41.4993, -81.6944),
+    "wichita, ks": (37.6872, -97.3301),
+    "arlington, tx": (32.7357, -97.1081),
+    "new orleans, la": (29.9511, -90.0715),
+    "bakersfield, ca": (35.3733, -119.0187),
+    "tampa, fl": (27.9506, -82.4572),
+    "honolulu, hi": (21.3099, -157.8581),
+    "anaheim, ca": (33.8366, -117.9143),
+    "aurora, co": (39.7294, -104.8319),
+    "santa ana, ca": (33.7455, -117.8677),
+    "corpus christi, tx": (27.8006, -97.3964),
+    "riverside, ca": (33.9533, -117.3962),
+    "lexington, ky": (38.0406, -84.5037),
+    "stockton, ca": (37.9577, -121.2908),
+    "henderson, nv": (36.0395, -114.9817),
+    "saint paul, mn": (44.9537, -93.0900),
+    "cincinnati, oh": (39.1031, -84.5120),
+    "pittsburgh, pa": (40.4406, -79.9959),
+    "greensboro, nc": (36.0726, -79.7920),
+    "anchorage, ak": (61.2181, -149.9003),
+    "plano, tx": (33.0198, -96.6989),
+    "lincoln, ne": (40.8136, -96.7026),
+    "orlando, fl": (28.5383, -81.3792),
+    "irvine, ca": (33.6846, -117.8265),
+    "newark, nj": (40.7357, -74.1724),
+    "toledo, oh": (41.6528, -83.5379),
+    "durham, nc": (35.9940, -78.8986),
+    "chula vista, ca": (32.6401, -117.0842),
+    "fort wayne, in": (41.1306, -85.1289),
+    "jersey city, nj": (40.7282, -74.0776),
+    "st. petersburg, fl": (27.7731, -82.6400),
+    "lubbock, tx": (33.5779, -101.8552),
+    "madison, wi": (43.0731, -89.4012),
+    "gilbert, az": (33.3528, -111.7890),
+    "reno, nv": (39.5296, -119.8138),
+    "norfolk, va": (36.8468, -76.2859),
+    "winston-salem, nc": (36.0999, -80.2442),
+    "glendale, az": (33.5387, -112.1860),
+    "hialeah, fl": (25.8576, -80.2781),
+    "garland, tx": (32.9126, -96.6389),
+    "chandler, az": (33.3062, -111.8413),
+    "laredo, tx": (27.5306, -99.4803),
+    "frisco, tx": (33.1507, -96.8236),
+}
 
 @dataclass
 class GeocodeResult:
@@ -94,6 +189,20 @@ class GeocodingService:
         if cached:
             logger.debug(f"Cache hit for: {address}")
             return GeocodeResult(**cached)
+
+        # Check fallback coordinates first (for cloud deployments where Nominatim is blocked)
+        address_lower = address.lower().strip()
+        if address_lower in FALLBACK_CITY_COORDS:
+            lat, lon = FALLBACK_CITY_COORDS[address_lower]
+            geocode_result = GeocodeResult(
+                latitude=lat,
+                longitude=lon,
+                display_name=address,
+                confidence=0.9  # High confidence for known cities
+            )
+            logger.info(f"Using fallback coordinates for: {address}")
+            cache.set(cache_key, geocode_result.__dict__, 60 * 60 * 24 * 30)
+            return geocode_result
 
         self._rate_limit()
 

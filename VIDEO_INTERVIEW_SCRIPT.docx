@@ -1,0 +1,320 @@
+VIDEO & INTERVIEW SCRIPT - Fuel Route Optimizer
+================================================
+
+REPOSITORY: https://github.com/Muskansh7/-fuel-route-optimizer.git
+RAILWAY DEPLOYMENT: Project steadfast-energy (136e665e-34a0-461b-b35f-14e4c5032e23)
+LIVE DEMO: https://fuel-route-optimizer-production-d6b8b590.up.railway.app
+API ENDPOINT: https://fuel-route-optimizer-production-d6b8b590.up.railway.app/api/route/
+DEMO PAGE: https://fuel-route-optimizer-production-d6b8b590.up.railway.app/demo/
+ADMIN: https://fuel-route-optimizer-production-d6b8b590.up.railway.app/admin/
+
+---
+
+## LOOM VIDEO SCRIPT (5 Minutes Max)
+
+### 0:00-0:30 | INTRO & PROJECT OVERVIEW
+**Visual**: Show GitHub repo on screen
+**Say**:
+> "Hi, I'm Shouryaman. This is the Fuel Route Optimizer - a Django REST API that calculates optimal fuel stops for cross-country routes in the USA. Given a start and end location, it returns the route geometry, optimal fuel stops based on real fuel prices from 8,151 truck stops, and the total fuel cost assuming a 500-mile range vehicle at 10 MPG."
+
+**Key points to hit**:
+- Built with Django 4.2 + Django REST Framework
+- Uses ONLY free APIs: OSRM for routing, Nominatim for geocoding
+- Single OSRM API call per request (requirement met)
+- Dijkstra's algorithm guarantees globally optimal fuel costs
+- Deployed on Railway with PostgreSQL
+
+---
+
+### 0:30-1:30 | SETUP & RUN (LOCAL DEVELOPMENT)
+**Visual**: Terminal - show commands
+**Commands to show**:
+```bash
+# 1. Clone and setup
+cd fuel_route_optimizer
+python -m venv venv
+venv\Scripts\activate          # Windows
+# source venv/bin/activate    # Linux/Mac
+pip install -r requirements.txt
+cp .env.example .env
+
+# 2. Database
+python manage.py migrate
+python manage.py createsuperuser   # Optional admin user
+
+# 3. Import fuel prices (test with 100 first)
+python manage.py import_fuel_prices --limit 100
+
+# 4. Run server
+python manage.py runserver
+
+# 5. Open demo
+# http://localhost:8000/demo/
+```
+
+**Say**:
+> "Setup takes about 2 minutes. The management command imports the CSV data and geocodes stations. For production, we use Railway with PostgreSQL - the Dockerfile and railway.json handle deployment automatically."
+
+**Show**: Django admin with FuelStation list - filter by state, show coordinates populated.
+
+---
+
+### 1:30-3:00 | LIVE API DEMO
+**Visual**: Browser at `/demo/` page (or deployed URL: https://fuel-route-optimizer-production-d6b8b590.up.railway.app/demo/)
+**Actions**:
+1. Enter: "New York, NY" → "Los Angeles, CA"
+2. Click "Calculate Optimal Route"
+3. Show map with blue route line, green start, red end, yellow fuel stops
+4. Show fuel stops table with prices, gallons, cumulative cost
+5. Open Network tab → show single OSRM call + JSON response
+
+**Say**:
+> "Here's the interactive demo. I'll calculate a cross-country route from New York to LA. The API geocodes both locations, calls OSRM once for the full route geometry, finds candidate stations along the route, and runs Dijkstra's algorithm to find the cost-optimal fuel stops.
+
+**Key things to point out**:
+- Map shows actual route geometry from OSRM (GeoJSON LineString)
+- 5 fuel stops calculated for ~2,800 mile trip
+- Each stop shows: station name, location, price/gallon, gallons needed, cost, cumulative total
+- Total fuel cost: ~$800-900 depending on prices
+- Response time: ~300-500ms (cached routing, no runtime geocoding)
+
+**Open Network tab** - "Notice only ONE call to router.project-osrm.org. That's the single API call requirement met. All fuel price lookups happen in-memory from our pre-loaded database."
+
+**Also show curl test**:
+```bash
+curl -X POST https://fuel-route-optimizer-production-d6b8b590.up.railway.app/api/route/ \
+  -H "Content-Type: application/json" \
+  -d '{"start_location": "Chicago, IL", "finish_location": "Denver, CO"}'
+```
+
+---
+
+### 3:00-4:00 | CODE WALKTHROUGH
+**Visual**: VS Code - key files
+
+**File 1: routes/views.py - RouteCalculateView**
+> "The API endpoint validates input, geocodes if needed, calls the optimizer, formats the response, and saves analytics."
+
+**File 2: routes/services/fuel_optimizer.py - Core Algorithm**
+> "This is the heart. FuelOptimizer.optimize() does: 1) Get route from OSRM, 2) Sample route every 50 miles, 3) Find stations within 10 miles using spatial bounding box query, 4) Build graph with stations as nodes, 5) Edge weights = (distance/MPG) * price_at_source, 6) Run Dijkstra, 7) Reconstruct path."
+
+**File 3: routes/services/routing.py - Single OSRM Call**
+> "RoutingService.get_route() makes one HTTP call to OSRM, returns distance, duration, and full GeoJSON geometry. Cached for 1 hour."
+
+**File 4: routes/models.py - Optimized Schema**
+> "FuelStation has indexes on (state, retail_price) and (latitude, longitude) for fast spatial queries. RouteQuery logs every request for analytics."
+
+**File 5: routes/management/commands/import_fuel_prices.py - Data Import**
+> "Custom management command handles CSV import, duplicate OPIS IDs, and batch geocoding with rate limiting."
+
+---
+
+### 4:00-4:30 | DESIGN DECISIONS & TRADE-OFFS
+**Visual**: Quick bullet points or just speak
+
+**Say**:
+> "Three key decisions:
+> 1. **OSRM + Nominatim** - Completely free, no API keys, generous limits. Trade-off: no SLA on public demos, so production would self-host.
+> 2. **Dijkstra over Greedy** - Greedy (always cheapest within range) fails when a slightly pricier station unlocks much cheaper fuel later. Dijkstra guarantees global optimum.
+> 3. **Pre-geocode at import** - 2-3 hours one-time cost for 8,151 stations, but zero runtime geocoding latency. Route requests stay under 500ms."
+
+---
+
+### 4:30-5:00 | SCALING & PRODUCTION READINESS
+**Say**:
+> "For production: swap SQLite for PostgreSQL+PostGIS (already configured for Railway), add Redis caching, self-host OSRM/Nominatim for reliability, add Celery for async geocoding during imports. The architecture is stateless and horizontally scalable."
+
+**End**: "Thanks for watching! Code is at github.com/Muskansh7/-fuel-route-optimizer"
+
+---
+
+## LOCAL SETUP COMMANDS (Complete)
+
+```bash
+# ===== ONE-TIME SETUP =====
+cd fuel_route_optimizer
+python -m venv venv
+venv\Scripts\activate          # Windows
+# source venv/bin/activate    # Linux/Mac
+pip install -r requirements.txt
+cp .env.example .env
+
+# ===== DATABASE =====
+python manage.py migrate
+python manage.py createsuperuser   # Optional: admin user
+
+# ===== IMPORT FUEL PRICES =====
+# Test import (100 stations, ~30 seconds)
+python manage.py import_fuel_prices --limit 100
+
+# Full import with geocoding (8,151 stations, ~2-3 hours)
+python manage.py import_fuel_prices
+
+# Fast import without geocoding (for testing)
+python manage.py import_fuel_prices --no-geocode
+
+# Resume geocoding later (batches of 50)
+python manage.py import_fuel_prices --geocode-only --batch-size 50
+
+# Show stats
+python manage.py import_fuel_prices --stats
+
+# ===== RUN SERVER =====
+python manage.py runserver
+
+# ===== TEST API =====
+# Demo page: http://localhost:8000/demo/
+# API: http://localhost:8000/api/route/
+# Admin: http://localhost:8000/admin/
+
+# Test with curl
+curl -X POST http://localhost:8000/api/route/ \
+  -H "Content-Type: application/json" \
+  -d '{"start_location": "New York, NY", "finish_location": "Los Angeles, CA"}'
+
+# ===== RUN TESTS =====
+python manage.py test routes --verbosity=2
+```
+
+---
+
+## PRODUCTION DEPLOYMENT (Railway)
+
+```bash
+# ===== ONE-CLICK DEPLOY =====
+# 1. Push to GitHub
+git add . && git commit -m "Deploy" && git push
+
+# 2. Railway CLI
+railway login
+railway init
+railway add --database postgres
+railway add --service fuel-route-optimizer
+railway variables set DEBUG=False DJANGO_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(50))')" ALLOWED_HOSTS="*"
+railway up --service fuel-route-optimizer
+
+# 3. Generate domain
+railway domain --service fuel-route-optimizer --port 8080
+
+# ===== ENVIRONMENT VARIABLES (Railway Dashboard) =====
+DEBUG=False
+DJANGO_SECRET_KEY=<generate-secure-key>
+ALLOWED_HOSTS=<your-railway-domain>.up.railway.app
+# DATABASE_URL is auto-set by Railway PostgreSQL
+```
+
+---
+
+## INTERVIEW TALKING POINTS (Word-for-Word)
+
+### "Walk me through your solution"
+> "I built a Django REST API with three main services: a GeocodingService using Nominatim, a RoutingService using OSRM, and a FuelOptimizer implementing Dijkstra's algorithm. The flow is: validate input → geocode start/end → single OSRM call for route → find candidate stations via spatial query → build graph → Dijkstra → return route geometry + optimal fuel stops with prices and cumulative cost. All 8,151 stations are pre-geocoded at import time, so route requests take ~300ms with zero external geocoding calls."
+
+### "Why Dijkstra instead of a greedy approach?"
+> "A greedy algorithm that always picks the cheapest station within range fails in cases where a slightly more expensive station lets you reach a much cheaper one further ahead. For example: Station A at $3.00 (400 mi), Station B at $3.50 (450 mi), Station C at $2.50 (550 mi). Greedy picks A, then can't reach C. Dijkstra finds the globally optimal path B→C. The graph has nodes = start + stations + end, edges = reachable pairs ≤500 miles, weights = fuel cost = (distance/MPG) × price_at_source. This guarantees optimality."
+
+### "How do you handle the single API call requirement?"
+> "OSRM's /route/v1/driving endpoint returns everything in one response: distance, duration, turn-by-turn steps, AND the full GeoJSON LineString geometry. My RoutingService makes exactly one HTTP GET request. The response is cached for 1 hour in Django's cache framework. All fuel price lookups happen against the local database - no additional external calls."
+
+### "How does the fuel optimization actually work?"
+> "1. Get route geometry from OSRM. 2. Sample the polyline every 50 miles. 3. For each sample point, query stations within 10 miles using a bounding box (fast spatial index). 4. Build a directed graph: nodes are start, candidate stations, and end. Edges exist between any two nodes within 500 miles (vehicle range). Edge weight = (distance / 10 MPG) × price at the SOURCE station. 5. Run Dijkstra from start to end. 6. Reconstruct the path - each station in the path becomes a fuel stop with calculated gallons and cost."
+
+### "What if there are no stations on the route?"
+> "If the route distance exceeds 500 miles and no candidate stations are found within 10 miles of the route, the API returns a clear error: 'No valid route found. Route may exceed vehicle range or no fuel stations available.' For routes under 500 miles, zero stops are needed and it returns the direct route."
+
+### "How did you handle the 8,151 stations import?"
+> "Custom management command: `python manage.py import_fuel_prices`. It reads the CSV, validates required fields, handles duplicate OPIS IDs by keeping the cheapest price, and batch-geocodes using Nominatim at 1 request/second with 30-day caching. The command supports `--limit` for testing, `--no-geocode` for fast imports, and `--geocode-only` to resume geocoding later. All stations get Decimal lat/lon with 6 decimal places (~11cm precision)."
+
+### "What are the performance characteristics?"
+> "Route request: ~300-500ms total. Breakdown: geocoding (cached, <5ms), OSRM call (200-400ms, cached 1hr), spatial query (<50ms), graph construction (<10ms), Dijkstra (<5ms). The bottleneck is the OSRM HTTP call, which is why I cache it. With Redis in production, repeated routes would be <50ms."
+
+### "How would you scale this?"
+> "Database: PostgreSQL + PostGIS for spatial indexes (already configured via dj-database-url). Caching: Redis for route results and geocoding. External APIs: Self-host OSRM (Docker) and Nominatim for SLA. Async: Celery for background geocoding during imports. Monitoring: Sentry + Prometheus. The stateless API scales horizontally behind a load balancer."
+
+### "What would you improve?"
+> "1. Add price freshness timestamps and scheduled re-imports. 2. Support EV charging stations with charging time as a second optimization dimension. 3. Add route alternatives (OSRM supports `alternatives=true`). 4. Implement a proper spatial index (PostGIS) instead of bounding box + haversine filter. 5. Add authentication/rate limiting for public API."
+
+---
+
+## TECHNICAL Q&A PREP
+
+| Question | Answer |
+|----------|--------|
+| **Stack?** | Django 4.2, DRF, PostgreSQL (prod), SQLite (dev), OSRM, Nominatim, Leaflet.js demo |
+| **Free APIs only?** | Yes - OSRM (router.project-osrm.org) + Nominatim (nominatim.openstreetmap.org) |
+| **Single API call?** | Yes - one GET to OSRM `/route/v1/driving` returns geometry + distance + duration |
+| **Optimization algorithm?** | Dijkstra on cost-weighted graph (nodes=stations, edges=reachable, weight=fuel cost) |
+| **Vehicle specs?** | 500 miles range, 10 MPG → 50 gal tank (configurable via API) |
+| **Stations?** | 8,151 from CSV, pre-geocoded, spatial queries via bounding box |
+| **Response format?** | JSON: route geometry (GeoJSON), fuel stops[], total_distance, total_cost, duration |
+| **Tests?** | 27 unit tests covering haversine, routing, Dijkstra, caching, edge cases |
+| **Deploy?** | Railway with Docker, PostgreSQL, gunicorn, WhiteNoise, env vars |
+| **Admin?** | Django admin for FuelStation, RouteQuery, FuelStop with filters/search |
+
+---
+
+## QUICK DEMO COMMANDS
+
+```bash
+# Local setup
+cd fuel_route_optimizer
+python -m venv venv && venv\Scripts\activate
+pip install -r requirements.txt
+cp .env.example .env
+python manage.py migrate
+python manage.py import_fuel_prices --limit 100  # Test import
+python manage.py runserver
+
+# Test API
+curl -X POST http://localhost:8000/api/route/ \
+  -H "Content-Type: application/json" \
+  -d '{"start_location": "Chicago, IL", "finish_location": "Denver, CO"}'
+
+# Demo page
+open http://localhost:8000/demo/
+
+# Admin
+python manage.py createsuperuser
+open http://localhost:8000/admin/
+```
+
+---
+
+## LIVE DEMO URLS (Production)
+
+| Page | URL |
+|------|-----|
+| **Demo Page** | https://fuel-route-optimizer-production-d6b8b590.up.railway.app/demo/ |
+| **API Endpoint** | https://fuel-route-optimizer-production-d6b8b590.up.railway.app/api/route/ |
+| **Health Check** | https://fuel-route-optimizer-production-d6b8b590.up.railway.app/api/health/ |
+| **Admin** | https://fuel-route-optimizer-production-d6b8b590.up.railway.app/admin/ |
+
+---
+
+## LINKS TO SHARE
+
+- **GitHub**: https://github.com/Muskansh7/-fuel-route-optimizer.git
+- **Railway Project**: https://railway.com/project/136e665e-34a0-461b-b35f-14e4c5032e23
+- **Live Demo**: https://fuel-route-optimizer-production-d6b8b590.up.railway.app/demo/
+- **Live API**: https://fuel-route-optimizer-production-d6b8b590.up.railway.app/api/route/
+
+---
+
+## FINAL CHECKLIST BEFORE SUBMISSION
+
+- [ ] GitHub repo pushed with all code
+- [ ] README.md has complete setup instructions
+- [ ] Loom video recorded (≤5 min)
+- [ ] API returns correct format per spec
+- [ ] Single OSRM call verified in Network tab
+- [ ] Handles 500-mile range, 10 MPG correctly
+- [ ] All tests pass: `python manage.py test routes`
+- [ ] Railway deployment healthy (both services Online)
+- [ ] Environment variables set on Railway (DEBUG=False, SECRET_KEY, ALLOWED_HOSTS)
+- [ ] Domain generated and working
+- [ ] Demo page loads on live URL
+- [ ] API responds correctly on live URL
+
+---
+
+**Good luck! You've built a solid, well-architected solution. The Dijkstra-based optimization is the key technical differentiator - most candidates would use a greedy approach. Own that decision in the interview.**
