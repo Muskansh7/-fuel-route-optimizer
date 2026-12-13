@@ -50,7 +50,7 @@ class FuelStopSerializer(serializers.Serializer):
     fuel_needed_gallons = serializers.DecimalField(max_digits=8, decimal_places=2)
     fuel_cost = serializers.DecimalField(max_digits=10, decimal_places=2)
     cumulative_cost = serializers.DecimalField(max_digits=10, decimal_places=2)
-    location = serializers.DictField(child=serializers.FloatField())  # GeoJSON Point
+    location = serializers.DictField()  # GeoJSON Point (type + coordinates)
 
 
 class RouteResponseSerializer(serializers.Serializer):
