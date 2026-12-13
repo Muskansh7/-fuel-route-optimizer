@@ -33,9 +33,11 @@ RUN chmod +x /entrypoint.sh
 RUN chown -R app:app /app
 USER app
 
-# Collect static files (force rebuild with new migrations)
-ARG CACHE_BUST=1
+# Collect static files
 RUN python manage.py collectstatic --noinput
+
+# Force rebuild - migrations fix
+RUN echo "Build timestamp: $(date)"
 
 # Expose port (Railway uses $PORT)
 EXPOSE 8000
