@@ -2,7 +2,8 @@
 set -e
 
 echo "Running database migrations..."
-python manage.py migrate --noinput
+python manage.py showmigrations
+python manage.py migrate --noinput --verbosity=2
 
 echo "Collecting static files..."
 python manage.py collectstatic --noinput
