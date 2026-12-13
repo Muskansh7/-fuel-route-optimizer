@@ -25,6 +25,10 @@ RUN pip install --upgrade pip && pip install -r requirements.txt
 # Copy project
 COPY . .
 
+# Copy and set up entrypoint
+COPY entrypoint.sh /entrypoint.sh
+RUN chmod +x /entrypoint.sh
+
 # Change ownership to app user
 RUN chown -R app:app /app
 USER app
@@ -35,5 +39,5 @@ RUN python manage.py collectstatic --noinput
 # Expose port (Railway uses $PORT)
 EXPOSE 8000
 
-# Run gunicorn
-CMD gunicorn fuel_route_optimizer.wsgi:application --bind 0.0.0.0:$PORT --workers 3 --timeout 120
+# Run via entrypoint (runs migrations then gunicorn)
+ENTRYPOINT ["/entrypoint.sh"]
