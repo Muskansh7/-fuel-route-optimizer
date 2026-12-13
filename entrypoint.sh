@@ -2,14 +2,19 @@
 set -e
 
 echo "=== ENTRYPOINT START ==="
-echo "Current directory: $(pwd)"
-echo "Files in /app: $(ls -la /app)"
-echo "Files in /app/routes: $(ls -la /app/routes)"
-echo "Files in /app/routes/migrations: $(ls -la /app/routes/migrations)"
 
 echo "Running database migrations..."
-python manage.py showmigrations --verbosity=2
-python manage.py migrate --noinput --verbosity=2
+python manage.py migrate --noinput
+
+# Import fuel prices if table is empty (one-time setup)
+echo "Checking fuel stations..."
+STATION_COUNT=$(python manage.py shell -c "from routes.models import FuelStation; print(FuelStation.objects.count())" 2>/dev/null || echo "0")
+if [ "$STATION_COUNT" = "0" ]; then
+    echo "No fuel stations found. Importing data (without geocoding for speed)..."
+    python manage.py import_fuel_prices --no-geocode --limit 2000
+else
+    echo "Found $STATION_COUNT fuel stations. Skipping import."
+fi
 
 echo "Collecting static files..."
 python manage.py collectstatic --noinput
