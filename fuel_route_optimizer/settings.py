@@ -180,8 +180,8 @@ REST_FRAMEWORK = {
 FUEL_OPTIMIZER = {
     'VEHICLE_RANGE_MILES': 500,
     'VEHICLE_MPG': 10,
-    'MAX_DETOUR_MILES': 10,  # Max miles off route to consider a station
-    'ROUTE_SAMPLE_INTERVAL_MILES': 50,  # Sample route every N miles for station search
+    'MAX_DETOUR_MILES': 50,  # Max miles off route to consider a station (increased for fallback coords at city centers)
+    'ROUTE_SAMPLE_INTERVAL_MILES': 25,  # Sample route every N miles for station search (more granular)
     'GEOCODING_RATE_LIMIT': 1.0,  # Seconds between Nominatim requests
     'OSRM_BASE_URL': os.environ.get('OSRM_BASE_URL', 'http://router.project-osrm.org'),
     'NOMINATIM_BASE_URL': os.environ.get('NOMINATIM_BASE_URL', 'https://nominatim.openstreetmap.org'),

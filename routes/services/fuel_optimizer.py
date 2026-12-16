@@ -148,6 +148,7 @@ class FuelOptimizer:
         Find fuel stations near the route using spatial queries.
 
         Samples the route at intervals and finds stations within max_detour miles.
+        Returns stations sorted by their distance along the route (not by price).
         """
         # Get route coordinates from GeoJSON LineString
         coords = route_result.geometry.get('coordinates', [])
@@ -177,15 +178,20 @@ class FuelOptimizer:
             longitude__lte=max_lon,
             latitude__isnull=False,
             longitude__isnull=False,
-        ).order_by('retail_price')  # Cheapest first for tie-breaking
+        )
 
         # Filter to stations actually near the route (more precise)
-        candidate_stations = []
+        # Also compute distance along route for sorting
+        candidates_with_distance = []
         for station in stations:
             if self._is_station_near_route(station, sample_points):
-                candidate_stations.append(station)
+                # Compute approximate distance from start along route
+                dist_along_route = self._distance_along_route(station, route_result)
+                candidates_with_distance.append((station, dist_along_route))
 
-        return candidate_stations
+        # Sort by distance along route (not price!)
+        candidates_with_distance.sort(key=lambda x: x[1])
+        return [s for s, _ in candidates_with_distance]
 
     def _sample_route(self, coords: List[List[float]]) -> List[Tuple[float, float]]:
         """
@@ -242,6 +248,74 @@ class FuelOptimizer:
                 return True
         return False
 
+    def _distance_along_route(self, station: FuelStation, route_result: RouteResult) -> float:
+        """
+        Calculate approximate distance from route start to the point on route
+        closest to the station.
+        """
+        station_lat = float(station.latitude)
+        station_lon = float(station.longitude)
+
+        coords = route_result.geometry.get('coordinates', [])
+        if not coords or len(coords) < 2:
+            return 0.0
+
+        # Find the closest point on the route to the station
+        min_dist = float('inf')
+        closest_point = None
+        closest_segment_idx = 0
+
+        for i in range(len(coords) - 1):
+            # Project station onto line segment
+            lat1, lon1 = coords[i][1], coords[i][0]
+            lat2, lon2 = coords[i+1][1], coords[i+1][0]
+
+            # Distance from point to line segment
+            dist = self._point_to_segment_distance(
+                station_lat, station_lon, lat1, lon1, lat2, lon2
+            )
+
+            if dist < min_dist:
+                min_dist = dist
+                closest_segment_idx = i
+                # Find the projection point
+                # Vector from segment start to station
+                dx = station_lon - lon1
+                dy = station_lat - lat1
+                # Segment vector
+                seg_dx = lon2 - lon1
+                seg_dy = lat2 - lat1
+                seg_len_sq = seg_dx**2 + seg_dy**2
+
+                if seg_len_sq > 0:
+                    t = max(0, min(1, (dx * seg_dx + dy * seg_dy) / seg_len_sq))
+                    proj_lat = lat1 + t * seg_dy
+                    proj_lon = lon1 + t * seg_dx
+                    closest_point = (proj_lat, proj_lon)
+                else:
+                    closest_point = (lat1, lon1)
+
+        if closest_point is None:
+            return 0.0
+
+        # Calculate distance from start to this point along the route
+        # Sum all complete segments before the closest one, then add partial segment
+        total = 0.0
+        for i in range(closest_segment_idx):
+            total += self._haversine_distance(
+                coords[i][1], coords[i][0],
+                coords[i+1][1], coords[i+1][0]
+            )
+
+        # Add distance from segment start to projection point
+        if closest_point:
+            total += self._haversine_distance(
+                coords[closest_segment_idx][1], coords[closest_segment_idx][0],
+                closest_point[0], closest_point[1]
+            )
+
+        return total
+
     def _haversine_distance(self, lat1: float, lon1: float, lat2: float, lon2: float) -> float:
         """Calculate distance in miles between two lat/lon points."""
         R = 3958.8  # Earth radius in miles
@@ -255,6 +329,24 @@ class FuelOptimizer:
         c = 2 * math.atan2(math.sqrt(a), math.sqrt(1-a))
 
         return R * c
+
+    def _point_to_segment_distance(self, lat, lon, lat1, lon1, lat2, lon2) -> float:
+        """Distance from point to line segment (in degrees, approximate)."""
+        # Project point onto segment
+        dx = lon - lon1
+        dy = lat - lat1
+        seg_dx = lon2 - lon1
+        seg_dy = lat2 - lat1
+        seg_len_sq = seg_dx**2 + seg_dy**2
+
+        if seg_len_sq == 0:
+            return math.sqrt(dx**2 + dy**2) * 69  # Convert to approximate miles
+
+        t = max(0, min(1, (dx * seg_dx + dy * seg_dy) / seg_len_sq))
+        proj_lat = lat1 + t * seg_dy
+        proj_lon = lon1 + t * seg_dx
+
+        return self._haversine_distance(lat, lon, proj_lat, proj_lon)
 
     def _run_optimization(
         self,
